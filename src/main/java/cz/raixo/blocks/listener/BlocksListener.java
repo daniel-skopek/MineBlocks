@@ -5,6 +5,7 @@ import cz.raixo.blocks.block.MineBlock;
 import cz.raixo.blocks.block.tool.RequiredTool;
 import cz.raixo.blocks.config.options.NotificationType;
 import cz.raixo.blocks.util.color.Colors;
+import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -21,6 +22,9 @@ import java.util.Map;
 import java.util.UUID;
 
 public class BlocksListener implements Listener {
+
+    // Sent twice: early for low-ping players, later for laggy Bedrock clients
+    private static final long[] RESYNC_DELAYS_TICKS = {2L, 10L};
 
     private final MineBlocksPlugin plugin;
     private final Map<UUID, Long> lastBreak = new HashMap<>();
@@ -48,6 +52,20 @@ public class BlocksListener implements Listener {
         return requiredTool.test(player.getInventory().getItemInMainHand());
     }
 
+    /**
+     * Bedrock clients (Geyser) predict block breaking on their side. When the break is cancelled,
+     * the server's block update can arrive before the client finishes its own break, so the block
+     * stays invisible until rejoin. Re-sending the real block state a moment later fixes it.
+     */
+    private void resyncBlock(Player player, Location location) {
+        for (long delay : RESYNC_DELAYS_TICKS) {
+            plugin.getFoliaLib().getScheduler().runAtLocationLater(location, wrappedTask -> {
+                if (!player.isOnline() || !player.getWorld().equals(location.getWorld())) return;
+                player.sendBlockChange(location, location.getBlock().getBlockData());
+            }, delay);
+        }
+    }
+
     @EventHandler
     public void onBreak(BlockBreakEvent e) {
         Player player = e.getPlayer();
@@ -55,7 +73,8 @@ public class BlocksListener implements Listener {
         if (block == null) return;
 
         e.setCancelled(true);
-        
+        resyncBlock(player, e.getBlock().getLocation());
+
         int breakLimit = block.getBreakLimit();
         if (breakLimit < 0) {
             breakLimit = getGlobalBreakLimit();
