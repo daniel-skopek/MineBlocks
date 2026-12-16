@@ -21,21 +21,16 @@ repositories {
     maven { url = 'https://jitpack.io' }
     maven {
         name "papermc"
-        url "https://papermc.io/repo/repository/maven-public/"
+        url "https://repo.papermc.io/repository/maven-public/"
     }
     maven {
         name "essentialsx-releases"
         url "https://repo.essentialsx.net/releases/"
     }
     maven { url = 'https://hub.spigotmc.org/nexus/content/repositories/snapshots/' }
-    maven { url = 'https://oss.sonatype.org/content/repositories/snapshots' }
-    maven { url = 'https://oss.sonatype.org/content/repositories/central' }
-    maven { url = 'https://oss.sonatype.org/content/repositories/central' }
     maven { url = 'https://repo.extendedclip.com/content/repositories/placeholderapi/' }
     maven { url = "https://repo.aikar.co/content/groups/aikar/" }
     maven { url = "https://repo.minebench.de/" }
-    maven { url = 'https://oss.sonatype.org/content/repositories/snapshots' }
-    maven { url = 'https://oss.sonatype.org/content/repositories/central' }
     maven { url = 'https://repo.codemc.io/repository/creatorfromhell/' }
     maven { url = 'https://repo.fancyinnovations.com/releases' }
     maven { url = 'https://repo.fancyinnovations.com/snapshots' }
@@ -61,8 +56,10 @@ dependencies {
     implementation 'de.themoep:minedown-adventure:1.7.5'
     implementation 'com.tcoded:FoliaLib:0.5.2'
 
-    implementation 'org.junit.jupiter:junit-jupiter-api:6.1.1'
-    runtimeOnly 'org.junit.jupiter:junit-jupiter-engine:6.1.1'
+    // Test-only: was `implementation`, which shaded ~750 JUnit classes into the plugin jar.
+    testImplementation 'org.junit.jupiter:junit-jupiter-api:6.1.1'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:6.1.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.1.1'
 }
 
 test {

@@ -29,23 +29,31 @@ public class BlockRegistry {
         mineBlock.getPlugin().saveConfiguration();
     }
 
+    /**
+     * Location#equals also compares yaw/pitch and fractional coordinates; blocks are looked up by the location of
+     * a Block (integer coords, yaw = pitch = 0), so keys are normalized to block coordinates.
+     */
+    private static Location key(Location location) {
+        return new Location(location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
+    }
+
     public void changeLocation(MineBlock mineBlock, Location location) {
         mineBlock.hide();
-        blockByLocation.remove(mineBlock.getLocation(), mineBlock);
+        blockByLocation.remove(key(mineBlock.getLocation()), mineBlock);
         mineBlock.teleport(location);
-        blockByLocation.put(mineBlock.getLocation(), mineBlock);
+        blockByLocation.put(key(mineBlock.getLocation()), mineBlock);
         mineBlock.show();
     }
 
     public void register(MineBlock mineBlock) {
         blockMap.put(mineBlock.getId(), mineBlock);
-        blockByLocation.put(mineBlock.getLocation(), mineBlock);
+        blockByLocation.put(key(mineBlock.getLocation()), mineBlock);
         mineBlock.show();
     }
 
     public void unregister(MineBlock mineBlock) {
         blockMap.remove(mineBlock.getId(), mineBlock);
-        blockByLocation.remove(mineBlock.getLocation(), mineBlock);
+        blockByLocation.remove(key(mineBlock.getLocation()), mineBlock);
         mineBlock.destroy();
     }
 
@@ -72,7 +80,8 @@ public class BlockRegistry {
     }
 
     public MineBlock get(Location location) {
-        return blockByLocation.get(location);
+        if (location == null || location.getWorld() == null) return null;
+        return blockByLocation.get(key(location));
     }
 
     public Collection<MineBlock> getBlocks() {

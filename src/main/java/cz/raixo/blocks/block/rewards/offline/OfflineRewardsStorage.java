@@ -21,20 +21,25 @@ public class OfflineRewardsStorage {
         return new File(folder, player.toString() + ".rewards");
     }
 
-    public List<String> getAndRemoveCommands(UUID player) throws IOException {
+    /**
+     * Reads and removes the stored commands. Synchronized with the add methods, so a reward appended while the
+     * player joins is never deleted unread.
+     */
+    public synchronized List<String> getAndRemoveCommands(UUID player) throws IOException {
         File file = getStorageFile(player);
         if (!file.exists() || !file.isFile()) return Collections.emptyList();
-        List<String> lines =  Files.readAllLines(file.toPath());
+        List<String> lines = new java.util.ArrayList<>(Files.readAllLines(file.toPath()));
         Files.delete(file.toPath());
+        lines.removeIf(String::isBlank);
         return lines;
     }
 
-    public void addCommand(UUID player, String command) throws IOException {
+    public synchronized void addCommand(UUID player, String command) throws IOException {
         File file = getStorageFile(player);
         Files.writeString(file.toPath(), command + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
     }
 
-    public void addCommands(UUID player, List<String> commands) throws IOException {
+    public synchronized void addCommands(UUID player, List<String> commands) throws IOException {
         File file = getStorageFile(player);
         Files.writeString(file.toPath(), String.join("\n", commands) + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
     }

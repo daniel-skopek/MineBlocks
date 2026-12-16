@@ -47,7 +47,7 @@ public class MineBlock {
     private RequiredTool requiredTool;
     private BlockTop top = new BlockTop();
     private int breakLimit = 0;
-    private Map<UUID, PlayerData> playerDataMap = new HashMap<>();
+    private Map<UUID, PlayerData> playerDataMap = new java.util.concurrent.ConcurrentHashMap<>();
 
     public Runnable onBreak(Player player) {
         health.decrement();
@@ -132,11 +132,35 @@ public class MineBlock {
         }
     }
 
-    public void saveData(File file) throws IOException {
-        if (!file.exists()) file.createNewFile();
-        try (DataOutputStream fos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(file)))) {
-            saveData(fos);
+    /**
+     * Serializes the current state. Call it from the thread that owns the block (its region / main thread).
+     */
+    public byte[] snapshotData() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            saveData(out);
         }
+        return bytes.toByteArray();
+    }
+
+    /**
+     * Writes a snapshot atomically: temp file + atomic move, so a crash during the write never leaves a
+     * truncated/corrupted data file behind.
+     */
+    public static synchronized void writeDataAtomically(File file, byte[] data) throws IOException {
+        java.nio.file.Path target = file.toPath();
+        // Unique temp file: the shutdown/reload save and a pending autosave must never share it.
+        java.nio.file.Path tmp = java.nio.file.Files.createTempFile(target.toAbsolutePath().getParent(), file.getName() + ".", ".tmp");
+        java.nio.file.Files.write(tmp, data);
+        try {
+            java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    public void saveData(File file) throws IOException {
+        writeDataAtomically(file, snapshotData());
     }
 
     public void loadData(DataInput input) throws IOException {

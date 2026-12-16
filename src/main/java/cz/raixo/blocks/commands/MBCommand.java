@@ -346,10 +346,9 @@ public class MBCommand extends BaseCommand {
     }
 
     private void saveBlock(MineBlock block) {
-        plugin.getFoliaLib().getScheduler().runAsync(wrappedTask -> {
-            block.getPlugin().getConfiguration().getBlocksConfig().setBlock(block);
-            block.getPlugin().saveConfiguration();
-        });
+        // Mutate the shared YamlConfiguration on the command thread; only the file write is asynchronous.
+        block.getPlugin().getConfiguration().getBlocksConfig().setBlock(block);
+        block.getPlugin().saveConfiguration();
     }
 
 }

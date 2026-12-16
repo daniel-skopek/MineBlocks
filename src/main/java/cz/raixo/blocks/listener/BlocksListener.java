@@ -27,7 +27,7 @@ public class BlocksListener implements Listener {
     private static final long[] RESYNC_DELAYS_TICKS = {2L, 10L};
 
     private final MineBlocksPlugin plugin;
-    private final Map<UUID, Long> lastBreak = new HashMap<>();
+    private final Map<UUID, Long> lastBreak = new java.util.concurrent.ConcurrentHashMap<>();
 
     public BlocksListener(MineBlocksPlugin plugin) {
         this.plugin = plugin;
@@ -132,9 +132,46 @@ public class BlocksListener implements Listener {
                         }, 0L);
                     }
                 } catch (IOException ex) {
-                    throw new RuntimeException(ex);
+                    plugin.getLogger().log(java.util.logging.Level.SEVERE,
+                            "Failed to load offline rewards of " + e.getPlayer().getName(), ex);
                 }
             });
+    }
+
+    private boolean isMineBlock(org.bukkit.block.Block block) {
+        return plugin.getBlockRegistry().get(block.getLocation()) != null;
+    }
+
+    // A MineBlock must never be destroyed or moved by anything else than a player breaking it.
+
+    @EventHandler(ignoreCancelled = true)
+    public void onEntityExplode(org.bukkit.event.entity.EntityExplodeEvent e) {
+        e.blockList().removeIf(this::isMineBlock);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBlockExplode(org.bukkit.event.block.BlockExplodeEvent e) {
+        e.blockList().removeIf(this::isMineBlock);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onPistonExtend(org.bukkit.event.block.BlockPistonExtendEvent e) {
+        if (e.getBlocks().stream().anyMatch(this::isMineBlock)) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onPistonRetract(org.bukkit.event.block.BlockPistonRetractEvent e) {
+        if (e.getBlocks().stream().anyMatch(this::isMineBlock)) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBurn(org.bukkit.event.block.BlockBurnEvent e) {
+        if (isMineBlock(e.getBlock())) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onEntityChangeBlock(org.bukkit.event.entity.EntityChangeBlockEvent e) {
+        if (isMineBlock(e.getBlock())) e.setCancelled(true);
     }
 
 }

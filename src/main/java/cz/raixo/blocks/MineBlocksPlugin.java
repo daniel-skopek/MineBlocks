@@ -43,6 +43,15 @@ public class MineBlocksPlugin extends JavaPlugin {
     private OfflineRewardsStorage offlineRewards;
     private RespawnTaskManager respawnTaskManager;
     private FoliaLib foliaLib;
+    /** Single writer for config.yml and block data files: keeps write order, keeps I/O off the main thread. */
+    private final java.util.concurrent.ExecutorService fileWriter = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "MineBlocks-FileWriter");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private com.tcoded.folialib.wrapper.task.WrappedTask autosaveTask;
+    /** Block progress autosave period (5 minutes). */
+    private static final long AUTOSAVE_PERIOD_TICKS = 20L * 60L * 5L;
 
     @Override
     public void onEnable() {
@@ -67,6 +76,8 @@ public class MineBlocksPlugin extends JavaPlugin {
             load();
         }, 1L);
         respawnTaskManager = new RespawnTaskManager(this);
+        // Block progress (HP, player breaks) used to be saved only in onDisable: a crash lost everything.
+        autosaveTask = foliaLib.getScheduler().runTimer(this::autosaveBlocks, AUTOSAVE_PERIOD_TICKS, AUTOSAVE_PERIOD_TICKS);
     }
 
     private void load() {
@@ -92,7 +103,52 @@ public class MineBlocksPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (autosaveTask != null) {
+            foliaLib.getScheduler().cancelTask(autosaveTask);
+        }
+        // Drain pending async writes first so an older autosave snapshot cannot land after the final save.
+        fileWriter.shutdown();
+        try {
+            if (!fileWriter.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                getLogger().warning("Pending file writes did not finish within 10 s");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         unload();
+    }
+
+    /**
+     * Snapshots each block on the thread that owns its location and writes it asynchronously and atomically.
+     */
+    private void autosaveBlocks() {
+        for (MineBlock block : new ArrayList<>(blockRegistry.getBlocks())) {
+            block.runAtLocation(() -> {
+                try {
+                    byte[] data = block.snapshotData();
+                    File file = MineBlock.getStoragePath(this, block);
+                    submitWrite(() -> {
+                        // The block may have been deleted meanwhile: do not resurrect its data file.
+                        if (blockRegistry.get(block.getId()) != block) return;
+                        try {
+                            MineBlock.writeDataAtomically(file, data);
+                        } catch (IOException e) {
+                            getLogger().log(Level.SEVERE, "Failed to autosave block " + block.getId(), e);
+                        }
+                    });
+                } catch (IOException e) {
+                    getLogger().log(Level.SEVERE, "Failed to snapshot block " + block.getId(), e);
+                }
+            });
+        }
+    }
+
+    private void submitWrite(Runnable write) {
+        if (isEnabled() && !fileWriter.isShutdown()) {
+            fileWriter.execute(write);
+        } else {
+            write.run();
+        }
     }
 
     private void unload() {
@@ -105,7 +161,7 @@ public class MineBlocksPlugin extends JavaPlugin {
             try {
                 block.saveData(MineBlock.getStoragePath(this, block));
             } catch (IOException e) {
-                e.printStackTrace();
+                getLogger().log(Level.SEVERE, "Failed to save block " + block.getId(), e);
             }
         });
         logInfo("MineBlocks disabled successfully!");
@@ -131,8 +187,30 @@ public class MineBlocksPlugin extends JavaPlugin {
         return super.getFile();
     }
 
+    /**
+     * Serializes the configuration on the calling thread (the thread that just changed it, so the snapshot is
+     * consistent) and writes it asynchronously and atomically. Never mutate {@link #getConfig()} off the main thread.
+     */
     public void saveConfiguration() {
-        foliaLib.getScheduler().runAsync(wrappedTask -> saveConfig());
+        if (config == null) return;
+        final String data = config.saveToString();
+        final File file = getConfigFile();
+        submitWrite(() -> writeConfigAtomically(file, data));
+    }
+
+    private void writeConfigAtomically(File file, String data) {
+        try {
+            java.nio.file.Path target = file.toPath();
+            java.nio.file.Path tmp = target.resolveSibling(file.getName() + ".tmp");
+            java.nio.file.Files.writeString(tmp, data, java.nio.charset.StandardCharsets.UTF_8);
+            try {
+                java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            getLogger().log(Level.SEVERE, "Failed to save config.yml", e);
+        }
     }
 
     public void closeAllGuis() {
@@ -160,10 +238,9 @@ public class MineBlocksPlugin extends JavaPlugin {
         config = YamlConfiguration.loadConfiguration(file);
     }
 
-    @SneakyThrows
     @Override
     public void saveConfig() {
-        if (config != null) config.save(getConfigFile());
+        if (config != null) writeConfigAtomically(getConfigFile(), config.saveToString());
     }
 
     private File getConfigFile() {
